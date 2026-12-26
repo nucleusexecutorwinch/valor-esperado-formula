@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valor esperado: fórmula y calculadora de EV</title>
+<meta name="description" content="Calculadora de valor esperado: EV de una apuesta con momio americano o decimal, margen del mercado y probabilidades sin margen.">
+<style>
+  body{margin:0;background:#0F3D2E;color:#fff;font:17px/1.55 system-ui,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:24px 16px}
+  h1{font-size:1.6rem;line-height:1.25} h2{font-size:1.2rem;margin-top:2em;color:#FFD400}
+  label{display:block;margin:12px 0 4px}
+  input,select,button{font:inherit;box-sizing:border-box;width:100%;padding:8px;border-radius:6px;border:1px solid #fff}
+  input,select{background:#fff;color:#111}
+  button{margin-top:16px;background:#FFD400;border-color:#FFD400;color:#111;cursor:pointer}
+  output{display:block;margin-top:14px;white-space:pre-line}
+  table{width:100%;border-collapse:collapse;margin-top:14px}
+  th,td{text-align:left;padding:6px 4px;border-bottom:1px solid #ffffff55}
+</style>
+</head>
+<body>
+<main>
+<h1>Valor esperado: fórmula y calculadora</h1>
+<p>EV = monto × (probabilidad × cuota decimal − 1)</p>
+
+<label for="formato">Formato del momio</label>
+<select id="formato">
+  <option value="americano">Americano (+150, -110)</option>
+  <option value="decimal">Decimal (2.50, 1.91)</option>
+</select>
+
+<h2>Una apuesta</h2>
+<form id="simple">
+  <label for="momio">Momio</label><input id="momio" placeholder="+120">
+  <label for="prob">Tu estimación de que gane (%)</label><input id="prob" inputmode="decimal" placeholder="43">
+  <label for="monto">Monto en pesos</label><input id="monto" inputmode="decimal" value="100">
+  <button>Calcular EV</button>
+  <output id="res" aria-live="polite"></output>
+</form>
+
+<h2>Margen de un mercado</h2>
+<p>Escribe los precios de todos los resultados. Deja vacío el tercero si solo hay dos.</p>
+<form id="mercado">
+  <label for="m1">Resultado 1</label><input id="m1" placeholder="-125">
+  <label for="m2">Resultado 2</label><input id="m2" placeholder="+260">
+  <label for="m3">Resultado 3</label><input id="m3" placeholder="+340">
+  <button>Quitar el margen</button>
+  <output id="res-mercado" aria-live="polite"></output>
+  <div id="tabla"></div>
+</form>
+
+<p><small>18+. Un EV positivo solo indica que la probabilidad que escribiste supera la que marca el precio. No dice que tengas razón ni asegura ganancias. Apuesta solo dinero que puedas perder.</small></p>
+</main>
+<script>
+// inicio del núcleo
+function cuotaDecimal(texto, formato) {
+  const t = String(texto).trim();
+  if (formato === 'decimal') {
+    const d = Number(t);
+    if (!/^\d+(\.\d+)?$/.test(t) || !(d > 1 && d < Infinity)) {
+      throw new Error('La cuota decimal es un número mayor que 1, como 2.50.');
+    }
+    return d;
+  }
+  if (!/^[+-]?(\d+|\d{1,3}(,\d{3})+)$/.test(t)) {
+    throw new Error('El momio americano es un entero con signo, como +150 o -110.');
+  }
+  const n = Number(t.replace(/,/g, ''));
+  if (Math.abs(n) < 100) throw new Error('No hay momios americanos entre -99 y +99.');
+  return 1 + (n > 0 ? n / 100 : 100 / -n);
+}
+
+function valorEsperado(p, cuota, monto) {
+  if (!(p >= 0 && p <= 1)) throw new Error('La probabilidad va de 0 a 100%.');
+  if (!(monto > 0 && monto < Infinity)) throw new Error('El monto debe ser mayor que cero.');
+  return monto * (p * cuota - 1);
+}
+
+function margen(cuotas) {
+  return cuotas.reduce((s, c) => s + 1 / c, 0) - 1;
+}
+
+function sinMargen(cuotas, metodo) {
+  const q = cuotas.map(c => 1 / c);
+  const total = q.reduce((s, x) => s + x, 0);
+  if (metodo === 'proporcional') return q.map(x => x / total);
+  const suma = k => q.reduce((s, x) => s + x ** k, 0);
+  let bajo = 0, alto = 1;
+  while (suma(alto) > 1) alto *= 2;
+  for (let i = 0; i < 200; i++) {
+    const k = (bajo + alto) / 2;
+    if (suma(k) > 1) bajo = k; else alto = k;
+  }
+  return q.map(x => x ** alto);
+}
+// fin del núcleo
+
+if (typeof document !== 'undefined') {
+  const el = id => document.getElementById(id);
+  const conSigno = x => (x > 0.005 ? '+' : x < -0.005 ? '−' : '') + Math.abs(x).toFixed(2);
+  const pct = x => (100 * x).toFixed(2) + '%';
+  const numero = (texto, nombre) => {
+    const t = texto.trim();
+    if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(t)) throw new Error('Revisa el campo: ' + nombre + '.');
+    return Number(t.replace(/,/g, ''));
+  };
+
+  el('simple').addEventListener('submit', e => {
+    e.preventDefault();
+    try {
+      const cuota = cuotaDecimal(el('momio').value, el('formato').value);
+      const p = numero(el('prob').value, 'probabilidad') / 100;
+      const monto = numero(el('monto').value, 'monto');
+      const ev = valorEsperado(p, cuota, monto);
+      el('res').textContent = 'EV: ' + conSigno(ev) + ' pesos (' + conSigno(100 * ev / monto) + '% del monto)\n' +
+        'Probabilidad de equilibrio: ' + pct(1 / cuota) +
+        (ev > 0.005 ? '\nPositivo solo porque tu estimación está arriba del precio.' : '');
+    } catch (error) {
+      el('res').textContent = error.message;
+    }
+  });
+
+  el('mercado').addEventListener('submit', e => {
+    e.preventDefault();
+    el('tabla').textContent = '';
+    try {
+      const textos = ['m1', 'm2', 'm3'].map(id => el(id).value.trim()).filter(Boolean);
+      if (textos.length < 2) throw new Error('Se necesitan al menos dos momios.');
+      const cuotas = textos.map(t => cuotaDecimal(t, el('formato').value));
+      const m = margen(cuotas);
+      el('res-mercado').textContent = 'Margen: ' + pct(m) + (m < 0 ? '\nRevisa que no falte un resultado.' : '');
+      const a = sinMargen(cuotas, 'proporcional'), b = sinMargen(cuotas, 'potencia');
+      const tabla = document.createElement('table');
+      const fila = (celdas, tipo) => {
+        const tr = tabla.insertRow();
+        for (const c of celdas) tr.appendChild(document.createElement(tipo)).textContent = c;
+      };
+      fila(['Momio', 'Proporcional', 'EV por 100', 'Potencia', 'EV por 100'], 'th');
+      cuotas.forEach((c, i) => fila([textos[i], pct(a[i]), conSigno(valorEsperado(a[i], c, 100)),
+        pct(b[i]), conSigno(valorEsperado(b[i], c, 100))], 'td'));
+      el('tabla').appendChild(tabla);
+    } catch (error) {
+      el('res-mercado').textContent = error.message;
+    }
+  });
+}
+</script>
+</body>
+</html>
